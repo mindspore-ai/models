@@ -51,6 +51,22 @@ def def_arguments():
     return parser.parse_args()
 
 
+def decode_occupancy_stream(compressed_path, output):
+    """Decode occupancy symbols from a compressed file using the model probabilities."""
+    decoded = []
+    with open(compressed_path, "rb") as f_frame:
+        with contextlib.closing(arithmetic_coding_base.BitInputStream(f_frame)) as bitin:
+            dec = arithmetic_coding_base.ArithmeticDecoder(32, bitin)
+            for node_idx in range(output.shape[0]):
+                distribution = output[node_idx]
+                distribution_value = np.floor(distribution * 10000)
+                label = np.ones(257)
+                label[:256] += distribution_value
+                frequencies = arithmetic_coding_base.SimpleFrequencyTable(label.astype(int))
+                decoded.append(dec.read(frequencies))
+    return np.array(decoded, dtype=int)
+
+
 def compression_decompression_simulation(dataset_path, precision_oct):
     # read test data names
     frames = []
@@ -120,7 +136,7 @@ def compression_decompression_simulation(dataset_path, precision_oct):
         file_size = os.path.getsize(os.path.join(args.compression, frame)) * 8
 
         # occupancy stream in the compressed binary file
-        occupancy_stream = nodes["gt"].astype(np.int)
+        occupancy_stream = decode_occupancy_stream(os.path.join(args.compression, frame), output)
         recon_tree = Octree(max_range=max_range, precision=precision_oct)
         recon_tree, recon_points = deserialize_depth_first(iter(occupancy_stream), recon_tree.max_depth, recon_tree)
         recon_points = np.array(recon_points).astype(np.float32)
